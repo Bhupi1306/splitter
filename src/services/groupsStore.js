@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { validateExpenseInput } from '@/utils/expenseValidation';
+import { validateSettlementInput } from '@/utils/settlementValidation';
 import {
   getGroupBadge,
   validateGroupInput,
@@ -9,6 +10,7 @@ import {
   SPLIT_TYPES,
   recalculateGroupBalances,
 } from '@/utils/splitCalculations';
+import { calculateGroupLedger } from '@/utils/balanceEngine';
 
 function createId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -144,6 +146,8 @@ export function getGroupSummary(group) {
   const currentUser = group.members.find((m) => m.isCurrentUser);
   const balance = currentUser ? currentUser.balance : 0;
   const totalExpenses = group.expenses.reduce((sum, exp) => sum + exp.amount, 0);
+  const ledger = calculateGroupLedger(group.members, group.expenses, group.settlements || []);
+  const totalOutstanding = ledger.totalOutstanding;
 
   return {
     id: group.id,
@@ -154,6 +158,7 @@ export function getGroupSummary(group) {
     memberCount: group.members.length,
     balance,
     totalExpenses,
+    totalOutstanding,
   };
 }
 
@@ -487,6 +492,129 @@ export const useGroupsStore = create((set, get) => ({
               expenses: nextExpenses,
               members: nextMembers,
             }
+          : g
+      ),
+    }));
+
+    return true;
+  },
+
+  recordSettlement: (groupId, settlementInput) => {
+    const group = get().groups.find((g) => g.id === groupId);
+    if (!group) {
+      return { ok: false, errors: { duplicate: 'Group not found.' } };
+    }
+
+    const existingSettlements = group.settlements || [];
+
+    const validation = validateSettlementInput({
+      ...settlementInput,
+      date: settlementInput.date || getTodayDateString(),
+      groupMembers: group.members,
+      existingSettlements,
+      memberBalances: calculateGroupLedger(
+        group.members,
+        group.expenses,
+        existingSettlements
+      ).memberBalances,
+    });
+
+    if (!validation.valid) {
+      return { ok: false, errors: validation.errors };
+    }
+
+    const sender = group.members.find(
+      (m) => m.id === validation.value.fromMemberId
+    );
+    const receiver = group.members.find(
+      (m) => m.id === validation.value.toMemberId
+    );
+
+    const newSettlement = {
+      id: createId('stl'),
+      type: 'settlement',
+      groupId: group.id,
+      groupName: group.name,
+      fromMemberId: sender.id,
+      fromName: sender.name,
+      toMemberId: receiver.id,
+      toName: receiver.name,
+      title: `${sender.name} paid ${receiver.name}`,
+      paidBy: sender.name,
+      amount: validation.value.amount,
+      direction: 'settled',
+      notes: validation.value.notes,
+      date: validation.value.date,
+      dateLabel: validation.value.date,
+    };
+
+    const nextSettlements = [newSettlement, ...existingSettlements];
+    const nextMemberBalances = calculateGroupLedger(
+      group.members,
+      group.expenses,
+      nextSettlements
+    ).memberBalances;
+
+    const nextMembers = group.members.map((member) => {
+      const balanceInfo = nextMemberBalances.find(
+        (b) => b.memberId === member.id
+      );
+      return {
+        ...member,
+        balance:
+          balanceInfo !== undefined ? balanceInfo.netBalance : member.balance,
+      };
+    });
+
+    set((state) => ({
+      groups: state.groups.map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              settlements: nextSettlements,
+              members: nextMembers,
+              lastActivity: 'Just now',
+            }
+          : g
+      ),
+    }));
+
+    return { ok: true, settlement: newSettlement };
+  },
+
+  deleteSettlement: (groupId, settlementId) => {
+    const group = get().groups.find((g) => g.id === groupId);
+    if (!group) return false;
+
+    const existingSettlements = group.settlements || [];
+    const exists = existingSettlements.some((s) => s.id === settlementId);
+    if (!exists) return false;
+
+    const nextSettlements = existingSettlements.filter(
+      (s) => s.id !== settlementId
+    );
+
+    const nextMemberBalances = calculateGroupLedger(
+      group.members,
+      group.expenses,
+      nextSettlements
+    ).memberBalances;
+
+    const nextMembers = group.members.map((member) => {
+      const balanceInfo = nextMemberBalances.find(
+        (b) => b.memberId === member.id
+      );
+      return {
+        ...member,
+        balance:
+          balanceInfo !== undefined ? balanceInfo.netBalance : member.balance,
+      };
+    });
+
+    set((state) => ({
+      groups: state.groups.map((g) =>
+        g.id === groupId
+          ? { ...g, settlements: nextSettlements, members: nextMembers }
           : g
       ),
     }));

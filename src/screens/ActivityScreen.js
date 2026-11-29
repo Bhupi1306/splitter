@@ -6,7 +6,6 @@ import {
   EmptyState,
   ScreenContainer,
 } from '@/components';
-import { MOCK_ACTIVITY } from '@/constants/mockData';
 import { useTheme } from '@/constants/theme';
 import { useGroupsStore } from '@/services/groupsStore';
 import { useSettingsStore } from '@/services/settingsStore';
@@ -23,11 +22,9 @@ export default function ActivityScreen() {
   const groups = useGroupsStore((s) => s.groups);
   const [filter, setFilter] = useState('all');
 
-  const liveExpenses = groups.flatMap((g) => g.expenses);
-  const mockSettlements = MOCK_ACTIVITY.filter(
-    (item) => item.type === 'settlement'
-  );
-  const allActivity = [...liveExpenses, ...mockSettlements];
+  const liveExpenses = groups.flatMap((g) => g.expenses || []);
+  const liveSettlements = groups.flatMap((g) => g.settlements || []);
+  const allActivity = [...liveSettlements, ...liveExpenses];
 
   const filteredActivity = allActivity.filter((item) => {
     if (filter === 'all') return true;
@@ -112,7 +109,9 @@ export default function ActivityScreen() {
                     router.push(
                       `/expense/${item.id}?groupId=${item.groupId}`
                     )
-                : undefined
+                : item.groupId
+                  ? () => router.push(`/group/${item.groupId}`)
+                  : undefined
             }
           />
         )}

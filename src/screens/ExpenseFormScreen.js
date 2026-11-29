@@ -95,6 +95,9 @@ export default function ExpenseFormScreen({ groupId, expenseId }) {
   );
   const [paidByMemberId, setPaidByMemberId] = useState(defaultPayerId);
   const [participantIds, setParticipantIds] = useState(defaultParticipants);
+  const [payments, setPayments] = useState(
+    existingExpense?.payments || []
+  );
   const [splitType, setSplitType] = useState(
     existingExpense?.splitType || SPLIT_TYPES.EQUAL
   );
@@ -136,7 +139,7 @@ export default function ExpenseFormScreen({ groupId, expenseId }) {
 
   if (!group) {
     return (
-      <ScreenContainer>
+      <ScreenContainer keyboardAware>
         <Stack.Screen options={{ title: 'Expense' }} />
         <EmptyState
           iconText="?"
@@ -165,6 +168,18 @@ export default function ExpenseFormScreen({ groupId, expenseId }) {
   };
 
   const handleSave = () => {
+    // Prevent duplicate expense titles within the same group
+    const titleExists = isEditing
+      ? group.expenses.some(
+          (e) => e.title.toLowerCase() === title.toLowerCase() && e.id !== existingExpense.id
+        )
+      : group.expenses.some((e) => e.title.toLowerCase() === title.toLowerCase());
+
+    if (titleExists) {
+      setErrors((prev) => ({ ...prev, title: 'An expense with this title already exists.' }));
+      return;
+    }
+
     const payload = {
       title,
       amountInput,
@@ -193,9 +208,10 @@ export default function ExpenseFormScreen({ groupId, expenseId }) {
   const yesterdayStr = formatDateDaysAgo(1);
 
   return (
-    <ScreenContainer scrollable>
+    <ScreenContainer scrollable keyboardAware>
       <Stack.Screen
         options={{ title: isEditing ? 'Edit Expense' : 'Add Expense' }}
+
       />
 
       <Card>

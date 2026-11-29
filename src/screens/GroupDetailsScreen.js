@@ -13,8 +13,10 @@ import {
   SectionHeader,
 } from '@/components';
 import { useTheme } from '@/constants/theme';
+import { exportCurrentGroup } from '@/utils/exportUtils';
 import { getGroupSummary, useGroupsStore } from '@/services/groupsStore';
 import { useSettingsStore } from '@/services/settingsStore';
+import { calculateGroupLedger, simplifyDebts } from '@/utils/balanceEngine';
 import { formatCurrency } from '@/utils/formatCurrency';
 
 export default function GroupDetailsScreen({ groupId }) {
@@ -29,6 +31,7 @@ export default function GroupDetailsScreen({ groupId }) {
   const addMember = useGroupsStore((s) => s.addMember);
   const updateMember = useGroupsStore((s) => s.updateMember);
   const removeMember = useGroupsStore((s) => s.removeMember);
+  const deleteSettlement = useGroupsStore((s) => s.deleteSettlement);
 
   const [editGroupVisible, setEditGroupVisible] = useState(false);
   const [memberModalState, setMemberModalState] = useState({
@@ -38,7 +41,7 @@ export default function GroupDetailsScreen({ groupId }) {
 
   if (!group) {
     return (
-      <ScreenContainer>
+      <ScreenContainer keyboardAware>
         <Stack.Screen options={{ title: 'Group' }} />
         <EmptyState
           iconText="?"
@@ -51,7 +54,14 @@ export default function GroupDetailsScreen({ groupId }) {
     );
   }
 
+  const settlements = group.settlements || [];
   const summary = getGroupSummary(group);
+  const ledger = calculateGroupLedger(
+    group.members,
+    group.expenses,
+    settlements
+  );
+  const suggestedPayments = simplifyDebts(ledger.memberBalances);
 
   const handleDeleteGroup = () => {
     Alert.alert(
@@ -86,8 +96,23 @@ export default function GroupDetailsScreen({ groupId }) {
     );
   };
 
+  const handleDeleteSettlement = (settlement) => {
+    Alert.alert(
+      'Delete settlement',
+      `Delete payment of ${formatCurrency(settlement.amount, currencyCode)} from ${settlement.fromName} to ${settlement.toName}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => deleteSettlement(group.id, settlement.id),
+        },
+      ]
+    );
+  };
+
   return (
-    <ScreenContainer scrollable>
+    <ScreenContainer scrollable keyboardAware>
       <Stack.Screen options={{ title: group.name }} />
 
       <Card>
@@ -154,12 +179,12 @@ export default function GroupDetailsScreen({ groupId }) {
                 fontSize: theme.typography.fontSize.xs,
               }}
             >
-              Total group expenses
+              Total expenses
             </Text>
             <Text
               style={{
                 color: theme.colors.text,
-                fontSize: theme.typography.fontSize.lg,
+                fontSize: theme.typography.fontSize.md,
                 fontWeight: theme.typography.fontWeight.bold,
                 marginTop: 2,
               }}
@@ -175,12 +200,36 @@ export default function GroupDetailsScreen({ groupId }) {
                 fontSize: theme.typography.fontSize.xs,
               }}
             >
+              Outstanding
+            </Text>
+            <Text
+              style={{
+                color:
+                  ledger.totalOutstanding > 0
+                    ? theme.colors.primary
+                    : theme.colors.semantic.income,
+                fontSize: theme.typography.fontSize.md,
+                fontWeight: theme.typography.fontWeight.bold,
+                marginTop: 2,
+              }}
+            >
+              {formatCurrency(ledger.totalOutstanding, currencyCode)}
+            </Text>
+          </View>
+
+          <View style={styles.statCol}>
+            <Text
+              style={{
+                color: theme.colors.textSecondary,
+                fontSize: theme.typography.fontSize.xs,
+              }}
+            >
               Members
             </Text>
             <Text
               style={{
                 color: theme.colors.text,
-                fontSize: theme.typography.fontSize.lg,
+                fontSize: theme.typography.fontSize.md,
                 fontWeight: theme.typography.fontWeight.bold,
                 marginTop: 2,
               }}
@@ -214,6 +263,28 @@ export default function GroupDetailsScreen({ groupId }) {
           </Pressable>
 
           <Pressable
+            onPress={() => exportCurrentGroup(useGroupsStore.getState)}
+            style={({ pressed }) => [
+              styles.outlineButton,
+              {
+                borderColor: theme.colors.primary,
+                borderRadius: theme.borderRadius.md,
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text
+              style={{
+                color: theme.colors.primary,
+                fontSize: theme.typography.fontSize.xs,
+                fontWeight: theme.typography.fontWeight.semibold,
+              }}
+            >
+              Export
+            </Text>
+          </Pressable>
+
+          <Pressable
             onPress={handleDeleteGroup}
             style={({ pressed }) => [
               styles.outlineButton,
@@ -237,11 +308,98 @@ export default function GroupDetailsScreen({ groupId }) {
         </View>
       </Card>
 
-      <PrimaryButton
-        label="+ Add expense"
-        onPress={() => router.push(`/expense/form?groupId=${group.id}`)}
-        style={{ marginTop: theme.spacing.lg }}
-      />
+      <View style={[styles.primaryActionsRow, { marginTop: theme.spacing.lg }]}>
+        <PrimaryButton
+          label="+ Add expense"
+          onPress={() => router.push(`/expense/form?groupId=${group.id}`)}
+          style={styles.flexOne}
+        />
+        <PrimaryButton
+          label="Settle up"
+          variant="secondary"
+          onPress={() => router.push(`/settlement/new?groupId=${group.id}`)}
+          style={styles.flexOne}
+        />
+      </View>
+
+      <View style={{ marginTop: theme.spacing.xl }}>
+        <SectionHeader title="Suggested payments" />
+        {suggestedPayments.length === 0 ? (
+          <Card>
+            <Text
+              style={{
+                color: theme.colors.semantic.income,
+                fontSize: theme.typography.fontSize.sm,
+                fontWeight: theme.typography.fontWeight.semibold,
+                textAlign: 'center',
+              }}
+            >
+              All settled up! No payments needed.
+            </Text>
+          </Card>
+        ) : (
+          <View style={styles.listGap}>
+            {suggestedPayments.map((payment) => (
+              <Card
+                key={`${payment.fromMemberId}-${payment.toMemberId}`}
+                style={styles.suggestionRow}
+              >
+                <View style={styles.flexOne}>
+                  <Text
+                    style={{
+                      color: theme.colors.text,
+                      fontSize: theme.typography.fontSize.sm,
+                      fontWeight: theme.typography.fontWeight.medium,
+                    }}
+                  >
+                    <Text style={{ fontWeight: '700' }}>
+                      {payment.fromName}
+                    </Text>{' '}
+                    pays{' '}
+                    <Text style={{ fontWeight: '700' }}>{payment.toName}</Text>
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.colors.primary,
+                      fontSize: theme.typography.fontSize.base,
+                      fontWeight: theme.typography.fontWeight.bold,
+                      marginTop: 2,
+                    }}
+                  >
+                    {formatCurrency(payment.amount, currencyCode)}
+                  </Text>
+                </View>
+
+                <Pressable
+                  onPress={() =>
+                    router.push(
+                      `/settlement/new?groupId=${group.id}&fromMemberId=${payment.fromMemberId}&toMemberId=${payment.toMemberId}&amount=${payment.amount}`
+                    )
+                  }
+                  style={({ pressed }) => [
+                    styles.settleChip,
+                    {
+                      backgroundColor: theme.colors.primary,
+                      borderRadius: theme.borderRadius.md,
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: '#FFFFFF',
+                      fontSize: theme.typography.fontSize.xs,
+                      fontWeight: theme.typography.fontWeight.semibold,
+                    }}
+                  >
+                    Settle
+                  </Text>
+                </Pressable>
+              </Card>
+            ))}
+          </View>
+        )}
+      </View>
 
       <View style={{ marginTop: theme.spacing.xl }}>
         <SectionHeader
@@ -278,6 +436,74 @@ export default function GroupDetailsScreen({ groupId }) {
                   member.isCurrentUser ? null : handleRemoveMember
                 }
               />
+            ))}
+          </View>
+        )}
+      </View>
+
+      <View style={{ marginTop: theme.spacing.xl }}>
+        <SectionHeader title="Settlement history" />
+        {settlements.length === 0 ? (
+          <Card>
+            <EmptyState
+              iconText="⇄"
+              title="No settlements recorded"
+              description="Record a payment when members settle up."
+            />
+          </Card>
+        ) : (
+          <View style={styles.listGap}>
+            {settlements.map((settlement) => (
+              <Card key={settlement.id} style={styles.settlementRow}>
+                <View style={styles.flexOne}>
+                  <Text
+                    style={{
+                      color: theme.colors.text,
+                      fontSize: theme.typography.fontSize.sm,
+                      fontWeight: theme.typography.fontWeight.semibold,
+                    }}
+                  >
+                    {settlement.fromName} → {settlement.toName}
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.colors.textSecondary,
+                      fontSize: theme.typography.fontSize.xs,
+                      marginTop: 2,
+                    }}
+                  >
+                    {settlement.date}
+                    {settlement.notes ? ` · ${settlement.notes}` : ''}
+                  </Text>
+                </View>
+
+                <View style={styles.settlementRight}>
+                  <Text
+                    style={{
+                      color: theme.colors.semantic.income,
+                      fontSize: theme.typography.fontSize.sm,
+                      fontWeight: theme.typography.fontWeight.bold,
+                    }}
+                  >
+                    {formatCurrency(settlement.amount, currencyCode)}
+                  </Text>
+                  <Pressable
+                    onPress={() => handleDeleteSettlement(settlement)}
+                    hitSlop={16}
+                    style={{ marginTop: 4 }}
+                  >
+                    <Text
+                      style={{
+                        color: theme.colors.error,
+                        fontSize: theme.typography.fontSize.xs,
+                        fontWeight: theme.typography.fontWeight.medium,
+                      }}
+                    >
+                      Delete
+                    </Text>
+                  </Pressable>
+                </View>
+              </Card>
             ))}
           </View>
         )}
@@ -336,6 +562,9 @@ export default function GroupDetailsScreen({ groupId }) {
 }
 
 const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1,
+  },
   summaryTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -356,12 +585,16 @@ const styles = StyleSheet.create({
   },
   statsRow: {
     flexDirection: 'row',
-    gap: 16,
+    gap: 12,
   },
   statCol: {
     flex: 1,
   },
   groupActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  primaryActionsRow: {
     flexDirection: 'row',
     gap: 10,
   },
@@ -371,6 +604,25 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  settleChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  settlementRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  settlementRight: {
+    alignItems: 'flex-end',
   },
   pressed: {
     opacity: 0.75,

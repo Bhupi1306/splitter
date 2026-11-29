@@ -29,7 +29,7 @@ export default function SettingsScreen() {
   const selectedCurrency = getCurrencyByCode(currencyCode);
 
   return (
-    <ScreenContainer scrollable>
+    <ScreenContainer scrollable keyboardAware>
       <View style={{ marginBottom: theme.spacing.lg }}>
         <Text
           style={{
@@ -138,6 +138,7 @@ export default function SettingsScreen() {
                 <Pressable
                   key={option.key}
                   onPress={() => setThemeMode(option.key)}
+                  accessibilityLabel={`Theme ${option.label} mode`}
                   style={[
                     styles.segmentItem,
                     {
@@ -280,7 +281,7 @@ export default function SettingsScreen() {
               </Text>
               <Pressable
                 onPress={() => setCurrencyModalVisible(false)}
-                hitSlop={8}
+                hitSlop={16}
               >
                 <Text
                   style={{

@@ -91,22 +91,56 @@ const migrations = [
         synced_at INTEGER
       );
 
-      CREATE TABLE IF NOT EXISTS sync_queue (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        operation TEXT NOT NULL,
-        table_name TEXT NOT NULL,
-        record_id TEXT NOT NULL,
-        payload TEXT NOT NULL,
-        retry_count INTEGER DEFAULT 0,
+      CREATE TABLE IF NOT EXISTS expense_payments (
+        id TEXT PRIMARY KEY,
+        expense_id TEXT NOT NULL REFERENCES expenses(id),
+        member_id TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        currency_code TEXT DEFAULT 'USD',
         created_at INTEGER NOT NULL,
-        last_attempt_at INTEGER
+        updated_at INTEGER NOT NULL,
+        synced_at INTEGER
       );
+      CREATE INDEX IF NOT EXISTS idx_expense_payments_expense ON expense_payments(expense_id);
 
       CREATE INDEX IF NOT EXISTS idx_expenses_group    ON expenses(group_id);
       CREATE INDEX IF NOT EXISTS idx_splits_expense    ON expense_splits(expense_id);
       CREATE INDEX IF NOT EXISTS idx_members_group     ON group_members(group_id);
       CREATE INDEX IF NOT EXISTS idx_settlements_group ON settlements(group_id);
+      CREATE TABLE IF NOT EXISTS sync_queue (
+        table_name TEXT NOT NULL,
+        record_id TEXT NOT NULL,
+        synced_at INTEGER
+      );
       CREATE INDEX IF NOT EXISTS idx_sync_queue_table  ON sync_queue(table_name, record_id);
+    `,
+  },
+  {
+    version: 2,
+    description: 'Add app_settings table for local preferences',
+    sql: `
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `,
+  },
+  {
+    version: 3,
+    description: 'Add expense_payments table for multi-payer support',
+    sql: `
+      CREATE TABLE IF NOT EXISTS expense_payments (
+        id TEXT PRIMARY KEY,
+        expense_id TEXT NOT NULL REFERENCES expenses(id),
+        member_id TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        currency_code TEXT DEFAULT 'USD',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        synced_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_expense_payments_expense ON expense_payments(expense_id);
     `,
   },
 ];
