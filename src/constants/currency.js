@@ -33,7 +33,7 @@ export const currencies = [
   { code: 'TRY', symbol: '₺', name: 'Turkish Lira' },
 ];
 
-export const DEFAULT_CURRENCY = currencies.find((c) => c.code === 'USD');
+export const DEFAULT_CURRENCY = currencies.find((c) => c.code === 'INR');
 
 export const getCurrencyByCode = (code) =>
   currencies.find((c) => c.code === code) ?? DEFAULT_CURRENCY;

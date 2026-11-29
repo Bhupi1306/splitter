@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
@@ -7,6 +8,7 @@ import {
 } from '@/components';
 import { MOCK_ACTIVITY } from '@/constants/mockData';
 import { useTheme } from '@/constants/theme';
+import { useGroupsStore } from '@/services/groupsStore';
 import { useSettingsStore } from '@/services/settingsStore';
 
 const FILTERS = [
@@ -18,9 +20,16 @@ const FILTERS = [
 export default function ActivityScreen() {
   const theme = useTheme();
   const currencyCode = useSettingsStore((s) => s.currencyCode);
+  const groups = useGroupsStore((s) => s.groups);
   const [filter, setFilter] = useState('all');
 
-  const filteredActivity = MOCK_ACTIVITY.filter((item) => {
+  const liveExpenses = groups.flatMap((g) => g.expenses);
+  const mockSettlements = MOCK_ACTIVITY.filter(
+    (item) => item.type === 'settlement'
+  );
+  const allActivity = [...liveExpenses, ...mockSettlements];
+
+  const filteredActivity = allActivity.filter((item) => {
     if (filter === 'all') return true;
     return item.type === filter;
   });
@@ -94,7 +103,18 @@ export default function ActivityScreen() {
         ]}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         renderItem={({ item }) => (
-          <ActivityListItem item={item} currencyCode={currencyCode} />
+          <ActivityListItem
+            item={item}
+            currencyCode={currencyCode}
+            onPress={
+              item.type === 'expense' && item.groupId
+                ? () =>
+                    router.push(
+                      `/expense/${item.id}?groupId=${item.groupId}`
+                    )
+                : undefined
+            }
+          />
         )}
         ListEmptyComponent={
           <EmptyState

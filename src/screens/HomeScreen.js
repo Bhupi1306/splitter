@@ -8,9 +8,12 @@ import {
   ScreenContainer,
   SectionHeader,
 } from '@/components';
-import { MOCK_ACTIVITY, MOCK_BALANCE_SUMMARY } from '@/constants/mockData';
 import { useTheme } from '@/constants/theme';
-import { getGroupSummary, useGroupsStore } from '@/services/groupsStore';
+import {
+  getGroupSummary,
+  getOverallBalanceSummary,
+  useGroupsStore,
+} from '@/services/groupsStore';
 import { useSettingsStore } from '@/services/settingsStore';
 
 export default function HomeScreen() {
@@ -18,10 +21,9 @@ export default function HomeScreen() {
   const currencyCode = useSettingsStore((s) => s.currencyCode);
   const groups = useGroupsStore((s) => s.groups);
 
+  const balanceSummary = getOverallBalanceSummary(groups);
   const recentGroups = groups.slice(0, 3).map(getGroupSummary);
-  const recentExpenses = MOCK_ACTIVITY.filter(
-    (item) => item.type === 'expense'
-  ).slice(0, 3);
+  const recentExpenses = groups.flatMap((g) => g.expenses).slice(0, 3);
 
   return (
     <ScreenContainer scrollable>
@@ -50,9 +52,9 @@ export default function HomeScreen() {
       </View>
 
       <BalanceSummaryCard
-        totalBalance={MOCK_BALANCE_SUMMARY.totalBalance}
-        youOwe={MOCK_BALANCE_SUMMARY.youOwe}
-        youAreOwed={MOCK_BALANCE_SUMMARY.youAreOwed}
+        totalBalance={balanceSummary.totalBalance}
+        youOwe={balanceSummary.youOwe}
+        youAreOwed={balanceSummary.youAreOwed}
         currencyCode={currencyCode}
       />
 
@@ -92,7 +94,11 @@ export default function HomeScreen() {
               key={expense.id}
               item={expense}
               currencyCode={currencyCode}
-              onPress={() => router.push('/activity')}
+              onPress={() =>
+                router.push(
+                  `/expense/${expense.id}?groupId=${expense.groupId}`
+                )
+              }
             />
           ))}
         </View>

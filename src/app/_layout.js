@@ -34,6 +34,19 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="expense/form"
+            options={{
+              title: 'Add Expense',
+              presentation: 'modal',
+            }}
+          />
+          <Stack.Screen
+            name="expense/[id]"
+            options={{
+              title: 'Expense Details',
+            }}
+          />
+          <Stack.Screen
             name="create-group"
             options={{
               title: 'New Group',

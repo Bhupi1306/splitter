@@ -1,12 +1,21 @@
 import { create } from 'zustand';
+import { validateExpenseInput } from '@/utils/expenseValidation';
 import {
   getGroupBadge,
   validateGroupInput,
   validateMemberName,
 } from '@/utils/groupValidation';
+import {
+  SPLIT_TYPES,
+  recalculateGroupBalances,
+} from '@/utils/splitCalculations';
 
 function createId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function getTodayDateString() {
+  return new Date().toISOString().slice(0, 10);
 }
 
 /**
@@ -29,11 +38,21 @@ export const INITIAL_GROUPS = [
         id: 'exp-1',
         type: 'expense',
         title: 'Beachfront Villa Deposit',
+        description: 'Advance booking for 2 nights',
+        groupId: 'grp-1',
         groupName: 'Goa Weekend Trip',
+        paidByMemberId: 'mem-1',
         paidBy: 'You',
         amount: 18600,
+        splitType: SPLIT_TYPES.EQUAL,
+        splits: [
+          { memberId: 'mem-1', amount: 6200 },
+          { memberId: 'mem-2', amount: 6200 },
+          { memberId: 'mem-3', amount: 6200 },
+        ],
         direction: 'owed',
-        dateLabel: 'Today, 2:15 PM',
+        date: '2026-11-29',
+        dateLabel: '2026-11-29',
       },
     ],
   },
@@ -53,11 +72,20 @@ export const INITIAL_GROUPS = [
         id: 'exp-2',
         type: 'expense',
         title: 'Electricity & Wi-Fi Bill',
+        description: 'November utility bill',
+        groupId: 'grp-2',
         groupName: 'Apartment 4B',
+        paidByMemberId: 'mem-5',
         paidBy: 'Aarav',
         amount: 9000,
+        splitType: SPLIT_TYPES.EQUAL,
+        splits: [
+          { memberId: 'mem-4', amount: 4500 },
+          { memberId: 'mem-5', amount: 4500 },
+        ],
         direction: 'owe',
-        dateLabel: 'Yesterday',
+        date: '2026-11-28',
+        dateLabel: '2026-11-28',
       },
     ],
   },
@@ -77,11 +105,21 @@ export const INITIAL_GROUPS = [
         id: 'exp-3',
         type: 'expense',
         title: 'Wood-fired Pizza & Drinks',
+        description: '',
+        groupId: 'grp-3',
         groupName: 'Friday Dinner Club',
+        paidByMemberId: 'mem-7',
         paidBy: 'You',
         amount: 9525,
+        splitType: SPLIT_TYPES.EQUAL,
+        splits: [
+          { memberId: 'mem-7', amount: 3175 },
+          { memberId: 'mem-8', amount: 3175 },
+          { memberId: 'mem-9', amount: 3175 },
+        ],
         direction: 'owed',
-        dateLabel: '3 days ago',
+        date: '2026-11-26',
+        dateLabel: '2026-11-26',
       },
     ],
   },
@@ -116,6 +154,63 @@ export function getGroupSummary(group) {
     memberCount: group.members.length,
     balance,
     totalExpenses,
+  };
+}
+
+/**
+ * Computes overall balance summary across all groups in integer minor units.
+ */
+export function getOverallBalanceSummary(groups) {
+  let youOwe = 0;
+  let youAreOwed = 0;
+
+  for (const group of groups) {
+    const currentUser = group.members.find((m) => m.isCurrentUser);
+    const balance = currentUser ? currentUser.balance : 0;
+    if (balance > 0) {
+      youAreOwed += balance;
+    } else if (balance < 0) {
+      youOwe += Math.abs(balance);
+    }
+  }
+
+  return {
+    totalBalance: youAreOwed - youOwe,
+    youOwe,
+    youAreOwed,
+  };
+}
+
+function buildExpenseRecord({ id, group, validated }) {
+  const payer = group.members.find((m) => m.id === validated.paidByMemberId);
+  const currentUser = group.members.find((m) => m.isCurrentUser);
+  const isPaidByCurrentUser = currentUser && payer?.id === currentUser.id;
+  const currentUserInSplit =
+    currentUser &&
+    validated.splits.some((s) => s.memberId === currentUser.id);
+
+  let direction = 'settled';
+  if (isPaidByCurrentUser) {
+    direction = 'owed';
+  } else if (currentUserInSplit) {
+    direction = 'owe';
+  }
+
+  return {
+    id,
+    type: 'expense',
+    title: validated.title,
+    description: validated.description,
+    groupId: group.id,
+    groupName: group.name,
+    paidByMemberId: validated.paidByMemberId,
+    paidBy: payer ? payer.name : 'Unknown',
+    amount: validated.amount,
+    splitType: validated.splitType,
+    splits: validated.splits,
+    direction,
+    date: validated.date,
+    dateLabel: validated.date,
   };
 }
 
@@ -247,6 +342,11 @@ export const useGroupsStore = create((set, get) => ({
               members: g.members.map((m) =>
                 m.id === memberId ? { ...m, name: validation.value } : m
               ),
+              expenses: g.expenses.map((exp) =>
+                exp.paidByMemberId === memberId
+                  ? { ...exp, paidBy: validation.value }
+                  : exp
+              ),
             }
           : g
       ),
@@ -278,6 +378,120 @@ export const useGroupsStore = create((set, get) => ({
     }));
 
     return { ok: true };
+  },
+
+  addExpense: (groupId, expenseInput) => {
+    const group = get().groups.find((g) => g.id === groupId);
+    if (!group) {
+      return { ok: false, errors: { title: 'Group not found.' } };
+    }
+
+    const validation = validateExpenseInput({
+      ...expenseInput,
+      date: expenseInput.date || getTodayDateString(),
+      groupMembers: group.members,
+    });
+
+    if (!validation.valid) {
+      return { ok: false, errors: validation.errors };
+    }
+
+    const newExpense = buildExpenseRecord({
+      id: createId('exp'),
+      group,
+      validated: validation.value,
+    });
+
+    const nextExpenses = [newExpense, ...group.expenses];
+    const nextMembers = recalculateGroupBalances(group.members, nextExpenses);
+
+    set((state) => ({
+      groups: state.groups.map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              expenses: nextExpenses,
+              members: nextMembers,
+              lastActivity: 'Just now',
+            }
+          : g
+      ),
+    }));
+
+    return { ok: true, expense: newExpense };
+  },
+
+  updateExpense: (groupId, expenseId, expenseInput) => {
+    const group = get().groups.find((g) => g.id === groupId);
+    if (!group) {
+      return { ok: false, errors: { title: 'Group not found.' } };
+    }
+
+    const existing = group.expenses.find((e) => e.id === expenseId);
+    if (!existing) {
+      return { ok: false, errors: { title: 'Expense not found.' } };
+    }
+
+    const validation = validateExpenseInput({
+      ...expenseInput,
+      date: expenseInput.date || existing.date || getTodayDateString(),
+      groupMembers: group.members,
+    });
+
+    if (!validation.valid) {
+      return { ok: false, errors: validation.errors };
+    }
+
+    const updatedExpense = buildExpenseRecord({
+      id: expenseId,
+      group,
+      validated: validation.value,
+    });
+
+    const nextExpenses = group.expenses.map((e) =>
+      e.id === expenseId ? updatedExpense : e
+    );
+    const nextMembers = recalculateGroupBalances(group.members, nextExpenses);
+
+    set((state) => ({
+      groups: state.groups.map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              expenses: nextExpenses,
+              members: nextMembers,
+              lastActivity: 'Just now',
+            }
+          : g
+      ),
+    }));
+
+    return { ok: true, expense: updatedExpense };
+  },
+
+  deleteExpense: (groupId, expenseId) => {
+    const group = get().groups.find((g) => g.id === groupId);
+    if (!group) return false;
+
+    const exists = group.expenses.some((e) => e.id === expenseId);
+    if (!exists) return false;
+
+    const nextExpenses = group.expenses.filter((e) => e.id !== expenseId);
+    const nextMembers = recalculateGroupBalances(group.members, nextExpenses);
+
+    set((state) => ({
+      groups: state.groups.map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              expenses: nextExpenses,
+              members: nextMembers,
+            }
+          : g
+      ),
+    }));
+
+    return true;
   },
 
   resetGroups: () => set({ groups: INITIAL_GROUPS }),

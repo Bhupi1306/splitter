@@ -239,12 +239,7 @@ export default function GroupDetailsScreen({ groupId }) {
 
       <PrimaryButton
         label="+ Add expense"
-        onPress={() =>
-          Alert.alert(
-            'Add expense',
-            'Expense creation will be implemented in the next step.'
-          )
-        }
+        onPress={() => router.push(`/expense/form?groupId=${group.id}`)}
         style={{ marginTop: theme.spacing.lg }}
       />
 
@@ -305,6 +300,11 @@ export default function GroupDetailsScreen({ groupId }) {
                 key={expense.id}
                 item={expense}
                 currencyCode={currencyCode}
+                onPress={() =>
+                  router.push(
+                    `/expense/${expense.id}?groupId=${group.id}`
+                  )
+                }
               />
             ))}
           </View>
