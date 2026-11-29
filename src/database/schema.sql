@@ -1,0 +1,105 @@
+-- ============================================================
+-- Splitter SQLite Schema (reference / docs)
+-- All timestamps are Unix epoch milliseconds (INTEGER)
+-- All monetary amounts are stored in minor units (cents)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT,
+  name TEXT NOT NULL,
+  avatar_url TEXT,
+  currency_code TEXT DEFAULT 'USD',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  synced_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS groups (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT,
+  currency_code TEXT DEFAULT 'USD',
+  created_by TEXT NOT NULL,
+  invite_code TEXT UNIQUE,
+  is_archived INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  synced_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS group_members (
+  id TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL REFERENCES groups(id),
+  user_id TEXT,
+  name TEXT NOT NULL,
+  email TEXT,
+  role TEXT DEFAULT 'member',
+  joined_at INTEGER NOT NULL,
+  left_at INTEGER,
+  synced_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL REFERENCES groups(id),
+  title TEXT NOT NULL,
+  description TEXT,
+  amount INTEGER NOT NULL,
+  currency_code TEXT DEFAULT 'USD',
+  paid_by TEXT NOT NULL,
+  split_type TEXT NOT NULL DEFAULT 'equal',
+  date INTEGER NOT NULL,
+  notes TEXT,
+  category TEXT,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  synced_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS expense_splits (
+  id TEXT PRIMARY KEY,
+  expense_id TEXT NOT NULL REFERENCES expenses(id),
+  member_id TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  percentage REAL,
+  shares INTEGER,
+  synced_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS settlements (
+  id TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL REFERENCES groups(id),
+  paid_by_member_id TEXT NOT NULL,
+  paid_to_member_id TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  currency_code TEXT DEFAULT 'USD',
+  date INTEGER NOT NULL,
+  notes TEXT,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  synced_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS sync_queue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  operation TEXT NOT NULL,
+  table_name TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  retry_count INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  last_attempt_at INTEGER
+);
+
+-- Indexes
+CREATE INDEX IF NOT EXISTS idx_expenses_group    ON expenses(group_id);
+CREATE INDEX IF NOT EXISTS idx_splits_expense    ON expense_splits(expense_id);
+CREATE INDEX IF NOT EXISTS idx_members_group     ON group_members(group_id);
+CREATE INDEX IF NOT EXISTS idx_settlements_group ON settlements(group_id);
+CREATE INDEX IF NOT EXISTS idx_sync_queue_table  ON sync_queue(table_name, record_id);
