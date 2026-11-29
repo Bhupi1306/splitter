@@ -1,58 +1,113 @@
+import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  ActivityListItem,
+  BalanceSummaryCard,
+  GroupListItem,
+  PrimaryButton,
+  ScreenContainer,
+  SectionHeader,
+} from '@/components';
+import { MOCK_ACTIVITY, MOCK_BALANCE_SUMMARY } from '@/constants/mockData';
 import { useTheme } from '@/constants/theme';
+import { getGroupSummary, useGroupsStore } from '@/services/groupsStore';
+import { useSettingsStore } from '@/services/settingsStore';
 
 export default function HomeScreen() {
   const theme = useTheme();
+  const currencyCode = useSettingsStore((s) => s.currencyCode);
+  const groups = useGroupsStore((s) => s.groups);
+
+  const recentGroups = groups.slice(0, 3).map(getGroupSummary);
+  const recentExpenses = MOCK_ACTIVITY.filter(
+    (item) => item.type === 'expense'
+  ).slice(0, 3);
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: theme.colors.background }]}
-    >
-      <View style={styles.content}>
-        <Text
-          style={[
-            styles.title,
-            {
+    <ScreenContainer scrollable>
+      <View style={[styles.header, { marginBottom: theme.spacing.lg }]}>
+        <View>
+          <Text
+            style={{
               color: theme.colors.text,
               fontSize: theme.typography.fontSize['2xl'],
               fontWeight: theme.typography.fontWeight.bold,
-              marginBottom: theme.spacing.sm,
-            },
-          ]}
-        >
-          Splitter
-        </Text>
-        <Text
-          style={[
-            styles.subtitle,
-            {
+              letterSpacing: theme.typography.letterSpacing.tight,
+            }}
+          >
+            Splitter
+          </Text>
+          <Text
+            style={{
               color: theme.colors.textSecondary,
-              fontSize: theme.typography.fontSize.base,
-            },
-          ]}
-        >
-          Offline-first expense splitting
-        </Text>
+              fontSize: theme.typography.fontSize.sm,
+              marginTop: 2,
+            }}
+          >
+            Split expenses effortlessly, offline
+          </Text>
+        </View>
       </View>
-    </SafeAreaView>
+
+      <BalanceSummaryCard
+        totalBalance={MOCK_BALANCE_SUMMARY.totalBalance}
+        youOwe={MOCK_BALANCE_SUMMARY.youOwe}
+        youAreOwed={MOCK_BALANCE_SUMMARY.youAreOwed}
+        currencyCode={currencyCode}
+      />
+
+      <PrimaryButton
+        label="+ Create group"
+        onPress={() => router.push('/create-group')}
+        style={{ marginTop: theme.spacing.lg }}
+      />
+
+      <View style={{ marginTop: theme.spacing.xl }}>
+        <SectionHeader
+          title="Recent groups"
+          actionLabel="See all"
+          onActionPress={() => router.push('/groups')}
+        />
+        <View style={styles.listGap}>
+          {recentGroups.map((group) => (
+            <GroupListItem
+              key={group.id}
+              group={group}
+              currencyCode={currencyCode}
+              onPress={() => router.push(`/group/${group.id}`)}
+            />
+          ))}
+        </View>
+      </View>
+
+      <View style={{ marginTop: theme.spacing.xl }}>
+        <SectionHeader
+          title="Recent expenses"
+          actionLabel="See all"
+          onActionPress={() => router.push('/activity')}
+        />
+        <View style={styles.listGap}>
+          {recentExpenses.map((expense) => (
+            <ActivityListItem
+              key={expense.id}
+              item={expense}
+              currencyCode={currencyCode}
+              onPress={() => router.push('/activity')}
+            />
+          ))}
+        </View>
+      </View>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
+  header: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
+    justifyContent: 'space-between',
   },
-  title: {
-    textAlign: 'center',
-  },
-  subtitle: {
-    textAlign: 'center',
+  listGap: {
+    gap: 10,
   },
 });

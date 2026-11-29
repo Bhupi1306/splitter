@@ -3,10 +3,15 @@ import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeContext, createTheme } from '@/constants/theme';
+import { useSettingsStore } from '@/services/settingsStore';
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const systemScheme = useColorScheme();
+  const themeMode = useSettingsStore((s) => s.themeMode);
+
+  const isDark =
+    themeMode === 'dark' ||
+    (themeMode === 'system' && systemScheme === 'dark');
   const theme = createTheme(isDark);
 
   return (
@@ -21,11 +26,18 @@ export default function RootLayout() {
             contentStyle: { backgroundColor: theme.colors.background },
           }}
         >
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
-            name="index"
+            name="group/[id]"
             options={{
-              title: 'Splitter',
-              headerShown: false,
+              title: 'Group Details',
+            }}
+          />
+          <Stack.Screen
+            name="create-group"
+            options={{
+              title: 'New Group',
+              presentation: 'modal',
             }}
           />
         </Stack>
