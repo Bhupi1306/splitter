@@ -1,6 +1,15 @@
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  Modal,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {
   ActivityListItem,
   Card,
@@ -13,16 +22,21 @@ import {
   SectionHeader,
 } from '@/components';
 import { useTheme } from '@/constants/theme';
-import { exportCurrentGroup } from '@/utils/exportUtils';
+import { useAuth } from '@/firebase';
 import { getGroupSummary, useGroupsStore } from '@/services/groupsStore';
 import { useSettingsStore } from '@/services/settingsStore';
 import { calculateGroupLedger, simplifyDebts } from '@/utils/balanceEngine';
 import { formatCurrency } from '@/utils/formatCurrency';
+import {
+  buildInvitationShareMessage,
+  checkInvitationStatus,
+} from '@/utils/invitationUtils';
 
 export default function GroupDetailsScreen({ groupId }) {
   const theme = useTheme();
   const currencyCode = useSettingsStore((s) => s.currencyCode);
 
+  const currentUid = useAuth();
   const group = useGroupsStore((s) =>
     s.groups.find((item) => item.id === groupId)
   );
@@ -32,8 +46,16 @@ export default function GroupDetailsScreen({ groupId }) {
   const updateMember = useGroupsStore((s) => s.updateMember);
   const removeMember = useGroupsStore((s) => s.removeMember);
   const deleteSettlement = useGroupsStore((s) => s.deleteSettlement);
+  const getOrCreateInvitation = useGroupsStore((s) => s.getOrCreateInvitation);
+  const revokeInvitation = useGroupsStore((s) => s.revokeInvitation);
 
   const [editGroupVisible, setEditGroupVisible] = useState(false);
+  const [inviteModal, setInviteModal] = useState({
+    visible: false,
+    link: '',
+    token: '',
+    syncWarning: null,
+  });
   const [memberModalState, setMemberModalState] = useState({
     visible: false,
     member: null,
@@ -75,6 +97,71 @@ export default function GroupDetailsScreen({ groupId }) {
           onPress: () => {
             deleteGroup(group.id);
             router.back();
+          },
+        },
+      ]
+    );
+  };
+
+  const isCreator =
+    !group.ownerUid ||
+    group.ownerUid === 'local-user' ||
+    (currentUid && group.ownerUid === currentUid);
+  const activeInvitation = (group.invitationCodes || []).find(
+    (code) => checkInvitationStatus(code).active
+  );
+
+  const handleShareInvitation = async () => {
+    const res = await getOrCreateInvitation(group.id);
+    if (!res.ok) {
+      Alert.alert('Unable to create link', res.error || 'Please try again.');
+      return;
+    }
+
+    setInviteModal({
+      visible: true,
+      link: res.link,
+      token: res.invitation.token,
+      syncWarning: res.syncWarning || null,
+    });
+  };
+
+  const handleNativeShare = async () => {
+    try {
+      await Share.share({
+        title: `Join ${group.name} on Splitter`,
+        message: buildInvitationShareMessage(group.name, inviteModal.token),
+      });
+    } catch (error) {
+      Alert.alert('Share failed', error?.message || 'Could not open share sheet.');
+    }
+  };
+
+  const handleRevokeInvitation = () => {
+    Alert.alert(
+      'Revoke invitation link',
+      'New users will no longer be able to join using this link. Existing members will keep access.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Revoke',
+          style: 'destructive',
+          onPress: async () => {
+            const res = await revokeInvitation(group.id);
+            if (!res.ok) {
+              Alert.alert('Error', res.error || 'Could not revoke invitation.');
+            } else {
+              setInviteModal({
+                visible: false,
+                link: '',
+                token: '',
+                syncWarning: null,
+              });
+              Alert.alert(
+                'Link revoked',
+                'This invitation link is no longer active.'
+              );
+            }
           },
         },
       ]
@@ -263,28 +350,6 @@ export default function GroupDetailsScreen({ groupId }) {
           </Pressable>
 
           <Pressable
-            onPress={() => exportCurrentGroup(useGroupsStore.getState)}
-            style={({ pressed }) => [
-              styles.outlineButton,
-              {
-                borderColor: theme.colors.primary,
-                borderRadius: theme.borderRadius.md,
-              },
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text
-              style={{
-                color: theme.colors.primary,
-                fontSize: theme.typography.fontSize.xs,
-                fontWeight: theme.typography.fontWeight.semibold,
-              }}
-            >
-              Export
-            </Text>
-          </Pressable>
-
-          <Pressable
             onPress={handleDeleteGroup}
             style={({ pressed }) => [
               styles.outlineButton,
@@ -305,6 +370,33 @@ export default function GroupDetailsScreen({ groupId }) {
               Delete group
             </Text>
           </Pressable>
+        </View>
+
+        <View style={{ marginTop: theme.spacing.sm }}>
+          <PrimaryButton
+            label="Share Group Link"
+            variant="secondary"
+            onPress={handleShareInvitation}
+          />
+          {isCreator && activeInvitation ? (
+            <Pressable
+              onPress={handleRevokeInvitation}
+              style={({ pressed }) => [
+                styles.revokeLinkButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={{
+                  color: theme.colors.error,
+                  fontSize: theme.typography.fontSize.xs,
+                  fontWeight: theme.typography.fontWeight.medium,
+                }}
+              >
+                Revoke active invitation link
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </Card>
 
@@ -557,6 +649,133 @@ export default function GroupDetailsScreen({ groupId }) {
         }
         onClose={() => setMemberModalState({ visible: false, member: null })}
       />
+
+      <Modal
+        visible={inviteModal.visible}
+        animationType="fade"
+        transparent
+        onRequestClose={() =>
+          setInviteModal({ visible: false, link: '', token: '', syncWarning: null })
+        }
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.inviteDialog,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+                borderRadius: theme.borderRadius.xl,
+                padding: theme.spacing.xl,
+              },
+              theme.shadow.lg,
+            ]}
+          >
+            <Text
+              style={{
+                color: theme.colors.text,
+                fontSize: theme.typography.fontSize.lg,
+                fontWeight: theme.typography.fontWeight.bold,
+              }}
+            >
+              Share Group Link
+            </Text>
+            <Text
+              style={{
+                color: theme.colors.textSecondary,
+                fontSize: theme.typography.fontSize.sm,
+                marginTop: theme.spacing.xs,
+              }}
+            >
+              Anyone with this link can join "{group.name}". You can revoke it at any time.
+            </Text>
+
+            {inviteModal.syncWarning ? (
+              <Text
+                style={{
+                  color: theme.colors.warning,
+                  fontSize: theme.typography.fontSize.xs,
+                  marginTop: theme.spacing.sm,
+                }}
+              >
+                {inviteModal.syncWarning}
+              </Text>
+            ) : null}
+
+            <Text
+              style={{
+                color: theme.colors.textSecondary,
+                fontSize: theme.typography.fontSize.xs,
+                fontWeight: theme.typography.fontWeight.semibold,
+                marginTop: theme.spacing.md,
+              }}
+            >
+              Invite Link (tap and hold to copy)
+            </Text>
+            <TextInput
+              value={inviteModal.link}
+              editable={false}
+              selectTextOnFocus
+              multiline
+              style={[
+                styles.copyField,
+                {
+                  color: theme.colors.text,
+                  backgroundColor: theme.colors.background,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.borderRadius.md,
+                },
+              ]}
+            />
+
+            <Text
+              style={{
+                color: theme.colors.textSecondary,
+                fontSize: theme.typography.fontSize.xs,
+                fontWeight: theme.typography.fontWeight.semibold,
+                marginTop: theme.spacing.sm,
+              }}
+            >
+              Invite Token (fallback if link doesn't open)
+            </Text>
+            <TextInput
+              value={inviteModal.token}
+              editable={false}
+              selectTextOnFocus
+              style={[
+                styles.copyField,
+                {
+                  color: theme.colors.text,
+                  backgroundColor: theme.colors.background,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.borderRadius.md,
+                },
+              ]}
+            />
+
+            <View style={[styles.inviteActionsRow, { marginTop: theme.spacing.lg }]}>
+              <PrimaryButton
+                label="Close"
+                variant="secondary"
+                onPress={() =>
+                  setInviteModal({
+                    visible: false,
+                    link: '',
+                    token: '',
+                    syncWarning: null,
+                  })
+                }
+                style={styles.flexOne}
+              />
+              <PrimaryButton
+                label="Share via..."
+                onPress={handleNativeShare}
+                style={styles.flexOne}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -605,6 +824,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  shareButton: {
+    backgroundColor: '#3b82f6',
+    flex: 1,
+    paddingVertical: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  shareButtonText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
   suggestionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -629,5 +861,33 @@ const styles = StyleSheet.create({
   },
   listGap: {
     gap: 10,
+  },
+  revokeLinkButton: {
+    alignItems: 'center',
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  inviteDialog: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    borderWidth: 1,
+  },
+  copyField: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    marginTop: 4,
+  },
+  inviteActionsRow: {
+    flexDirection: 'row',
+    gap: 12,
   },
 });

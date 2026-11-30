@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'react-native';
@@ -5,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeContext, createTheme } from '@/constants/theme';
 import { useSettingsStore } from '@/services/settingsStore';
 import { hydrateAppFromStorage } from '@/database/appHydration';
+import { ensureAnonymousAuth } from '@/firebase';
 
 export default function RootLayout() {
   const systemScheme = useColorScheme();
@@ -15,10 +17,12 @@ export default function RootLayout() {
     (themeMode === 'system' && systemScheme === 'dark');
   const theme = createTheme(isDark);
 
-  // Initialize SQLite and hydrate from storage
-  hydrateAppFromStorage().catch((err) => {
-    console.warn('[RootLayout] Failed to hydrate from storage:', err);
-  });
+  useEffect(() => {
+    hydrateAppFromStorage().catch((err) => {
+      console.warn('[RootLayout] Failed to hydrate from storage:', err);
+    });
+    ensureAnonymousAuth().catch(() => {});
+  }, []);
 
   return (
     <ThemeContext.Provider value={theme}>
@@ -37,6 +41,13 @@ export default function RootLayout() {
             name="group/[id]"
             options={{
               title: 'Group Details',
+            }}
+          />
+          <Stack.Screen
+            name="group/join"
+            options={{
+              title: 'Join Group',
+              presentation: 'modal',
             }}
           />
           <Stack.Screen

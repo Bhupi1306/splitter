@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isGroupOwner(groupId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+    }
+
+    // ─── Groups ─────────────────────────────────────────────────────
+    match /groups/{groupId} {
+      allow get, list: if isGroupMember(groupId) || isGroupOwner(groupId);
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isGroupOwner(groupId);
+
+      // ─── Members (keyed by Firebase UID) ──────────────────────────
+      match /members/{memberUid} {
+        allow read: if isGroupMember(groupId) || isGroupOwner(groupId);
+
+        // Creator can add members; invited users can add ONLY their own UID
+        // when presenting a valid, non-revoked invitation token for this group.
+        allow create: if isSignedIn() && (
+          isGroupOwner(groupId) ||
+          (
+            memberUid == request.auth.uid
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.inviteToken is string
+            && exists(/databases/$(database)/documents/invitations/$(request.resource.data.inviteToken))
+            && get(/databases/$(database)/documents/invitations/$(request.resource.data.inviteToken)).data.groupId == groupId
+            && get(/databases/$(database)/documents/invitations/$(request.resource.data.inviteToken)).data.isRevoked == false
+          )
+        );
+
+        allow update, delete: if isGroupOwner(groupId);
+      }
+    }
+
+    // ─── Reusable Invitations (keyed by unguessable token) ──────────
+    match /invitations/{token} {
+      // Allow single-document lookup by token, disallow listing all tokens
+      allow get: if isSignedIn();
+      allow list: if false;
+
+      // Only the group creator can create or revoke an invitation
+      allow create: if isSignedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.isRevoked == false
+        && isGroupOwner(request.resource.data.groupId);
+
+      allow update: if isSignedIn()
+        && resource.data.createdBy == request.auth.uid
+        && isGroupOwner(resource.data.groupId);
+
+      allow delete: if isSignedIn()
+        && resource.data.createdBy == request.auth.uid;
+    }
+  }
+}

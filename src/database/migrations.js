@@ -143,6 +143,21 @@ const migrations = [
       CREATE INDEX IF NOT EXISTS idx_expense_payments_expense ON expense_payments(expense_id);
     `,
   },
+  {
+    version: 4,
+    description: 'Add group_invitations table for shareable group links',
+    sql: `
+      CREATE TABLE IF NOT EXISTS group_invitations (
+        token TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL REFERENCES groups(id),
+        created_by TEXT NOT NULL,
+        is_revoked INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        revoked_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_group_invitations_group ON group_invitations(group_id);
+    `,
+  },
 ];
 
 export default migrations;

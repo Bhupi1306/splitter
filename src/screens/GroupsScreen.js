@@ -44,29 +44,57 @@ export default function GroupsScreen() {
           Groups
         </Text>
 
-        <Pressable
-          onPress={() => router.push('/create-group')}
-          style={({ pressed }) => [
-            styles.newButton,
-            {
-              backgroundColor: theme.colors.primary,
-              borderRadius: theme.borderRadius.lg,
-              paddingHorizontal: theme.spacing.md,
-              paddingVertical: theme.spacing.sm,
-            },
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text
-            style={{
-              color: '#FFFFFF',
-              fontSize: theme.typography.fontSize.sm,
-              fontWeight: theme.typography.fontWeight.semibold,
-            }}
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => router.push('/group/join')}
+            style={({ pressed }) => [
+              styles.newButton,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+                borderWidth: 1,
+                borderRadius: theme.borderRadius.lg,
+                paddingHorizontal: theme.spacing.md,
+                paddingVertical: theme.spacing.sm,
+              },
+              pressed && styles.pressed,
+            ]}
           >
-            + New
-          </Text>
-        </Pressable>
+            <Text
+              style={{
+                color: theme.colors.text,
+                fontSize: theme.typography.fontSize.sm,
+                fontWeight: theme.typography.fontWeight.semibold,
+              }}
+            >
+              Join
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push('/create-group')}
+            style={({ pressed }) => [
+              styles.newButton,
+              {
+                backgroundColor: theme.colors.primary,
+                borderRadius: theme.borderRadius.lg,
+                paddingHorizontal: theme.spacing.md,
+                paddingVertical: theme.spacing.sm,
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text
+              style={{
+                color: '#FFFFFF',
+                fontSize: theme.typography.fontSize.sm,
+                fontWeight: theme.typography.fontWeight.semibold,
+              }}
+            >
+              + New
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <View style={[styles.filterRow, { marginBottom: theme.spacing.md }]}>
@@ -140,6 +168,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   newButton: {
     alignItems: 'center',
