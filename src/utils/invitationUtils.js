@@ -150,6 +150,7 @@ export function generateInvitationLink(token) {
  * @returns {string}
  */
 export function buildInvitationShareMessage(groupName, token) {
-  const link = generateInvitationLink(token);
-  return `Join "${groupName}" on Splitter!\n\nOpen link: ${link}\n\nIf the link doesn't open automatically, open Splitter → Join Group and enter this invite token:\n${token}`;
+  const deepLink = generateInvitationLink(token);
+  const webLink = `https://splitter.app/group/join?token=${encodeURIComponent(token)}`;
+  return `Join "${groupName}" on Splitter!\n\n🔗 Link: ${deepLink}\n🌐 Web: ${webLink}\n\nIf the link doesn't open, copy it and paste into Splitter → Join Group, or enter this invite token:\n${token}`;
 }

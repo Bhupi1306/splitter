@@ -2,6 +2,8 @@ import { router, Stack } from 'expo-router';
 import { useState } from 'react';
 import {
   Alert,
+  Clipboard,
+  Linking,
   Modal,
   Pressable,
   Share,
@@ -55,7 +57,18 @@ export default function GroupDetailsScreen({ groupId }) {
     link: '',
     token: '',
     syncWarning: null,
+    copied: false,
   });
+
+  const handleCopyInviteLink = () => {
+    if (inviteModal.link) {
+      Clipboard.setString(inviteModal.link);
+      setInviteModal((prev) => ({ ...prev, copied: true }));
+      setTimeout(() => {
+        setInviteModal((prev) => ({ ...prev, copied: false }));
+      }, 2000);
+    }
+  };
   const [memberModalState, setMemberModalState] = useState({
     visible: false,
     member: null,
@@ -710,23 +723,46 @@ export default function GroupDetailsScreen({ groupId }) {
                 marginTop: theme.spacing.md,
               }}
             >
-              Invite Link (tap and hold to copy)
+              Invite Link
             </Text>
-            <TextInput
-              value={inviteModal.link}
-              editable={false}
-              selectTextOnFocus
-              multiline
-              style={[
-                styles.copyField,
-                {
-                  color: theme.colors.text,
-                  backgroundColor: theme.colors.background,
-                  borderColor: theme.colors.border,
-                  borderRadius: theme.borderRadius.md,
-                },
-              ]}
-            />
+            <View style={styles.copyFieldRow}>
+              <TextInput
+                value={inviteModal.link}
+                editable={false}
+                selectTextOnFocus
+                selectionColor={theme.colors.primary}
+                multiline
+                numberOfLines={1}
+                style={[
+                  styles.copyField,
+                  {
+                    color: theme.colors.text,
+                    backgroundColor: theme.colors.background,
+                    borderColor: theme.colors.border,
+                    borderRadius: theme.borderRadius.md,
+                  },
+                ]}
+              />
+              <Pressable
+                onPress={handleCopyInviteLink}
+                style={styles.copyButton}
+              >
+                <Text style={styles.copyButtonText}>
+                  {inviteModal.copied ? 'Copied!' : 'Copy'}
+                </Text>
+              </Pressable>
+            </View>
+            {inviteModal.copied && (
+              <Text
+                style={{
+                  color: theme.colors.success,
+                  fontSize: theme.typography.fontSize.xs,
+                  marginTop: 4,
+                }}
+              >
+                Link copied to clipboard
+              </Text>
+            )}
 
             <Text
               style={{
@@ -879,12 +915,31 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     borderWidth: 1,
   },
+  copyFieldRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+    alignItems: 'center',
+  },
   copyField: {
+    flex: 1,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 13,
-    marginTop: 4,
+  },
+  copyButton: {
+    backgroundColor: '#3b82f6',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  copyButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: 'bold',
   },
   inviteActionsRow: {
     flexDirection: 'row',
