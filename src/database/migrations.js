@@ -16,8 +16,7 @@ const migrations = [
         avatar_url TEXT,
         currency_code TEXT DEFAULT 'USD',
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        synced_at INTEGER
+        updated_at INTEGER NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS groups (
@@ -26,12 +25,10 @@ const migrations = [
         description TEXT,
         currency_code TEXT DEFAULT 'USD',
         created_by TEXT NOT NULL,
-        invite_code TEXT UNIQUE,
         is_archived INTEGER DEFAULT 0,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        deleted_at INTEGER,
-        synced_at INTEGER
+        deleted_at INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS group_members (
@@ -42,8 +39,7 @@ const migrations = [
         email TEXT,
         role TEXT DEFAULT 'member',
         joined_at INTEGER NOT NULL,
-        left_at INTEGER,
-        synced_at INTEGER
+        left_at INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS expenses (
@@ -61,8 +57,7 @@ const migrations = [
         created_by TEXT NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        deleted_at INTEGER,
-        synced_at INTEGER
+        deleted_at INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS expense_splits (
@@ -71,8 +66,7 @@ const migrations = [
         member_id TEXT NOT NULL,
         amount INTEGER NOT NULL,
         percentage REAL,
-        shares INTEGER,
-        synced_at INTEGER
+        shares INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS settlements (
@@ -87,8 +81,7 @@ const migrations = [
         created_by TEXT NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        deleted_at INTEGER,
-        synced_at INTEGER
+        deleted_at INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS expense_payments (
@@ -98,8 +91,7 @@ const migrations = [
         amount INTEGER NOT NULL,
         currency_code TEXT DEFAULT 'USD',
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        synced_at INTEGER
+        updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_expense_payments_expense ON expense_payments(expense_id);
 
@@ -107,12 +99,6 @@ const migrations = [
       CREATE INDEX IF NOT EXISTS idx_splits_expense    ON expense_splits(expense_id);
       CREATE INDEX IF NOT EXISTS idx_members_group     ON group_members(group_id);
       CREATE INDEX IF NOT EXISTS idx_settlements_group ON settlements(group_id);
-      CREATE TABLE IF NOT EXISTS sync_queue (
-        table_name TEXT NOT NULL,
-        record_id TEXT NOT NULL,
-        synced_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_sync_queue_table  ON sync_queue(table_name, record_id);
     `,
   },
   {
@@ -137,25 +123,23 @@ const migrations = [
         amount INTEGER NOT NULL,
         currency_code TEXT DEFAULT 'USD',
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        synced_at INTEGER
+        updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_expense_payments_expense ON expense_payments(expense_id);
     `,
   },
   {
     version: 4,
-    description: 'Add group_invitations table for shareable group links',
+    description: 'Add missing synced_at and deleted_at columns',
     sql: `
-      CREATE TABLE IF NOT EXISTS group_invitations (
-        token TEXT PRIMARY KEY,
-        group_id TEXT NOT NULL REFERENCES groups(id),
-        created_by TEXT NOT NULL,
-        is_revoked INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        revoked_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_group_invitations_group ON group_invitations(group_id);
+      ALTER TABLE users ADD COLUMN synced_at INTEGER;
+      ALTER TABLE groups ADD COLUMN synced_at INTEGER;
+      ALTER TABLE group_members ADD COLUMN synced_at INTEGER;
+      ALTER TABLE expenses ADD COLUMN synced_at INTEGER;
+      ALTER TABLE expense_splits ADD COLUMN synced_at INTEGER;
+      ALTER TABLE settlements ADD COLUMN synced_at INTEGER;
+      ALTER TABLE expense_payments ADD COLUMN synced_at INTEGER;
+      ALTER TABLE expense_payments ADD COLUMN deleted_at INTEGER;
     `,
   },
 ];

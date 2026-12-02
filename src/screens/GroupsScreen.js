@@ -46,32 +46,6 @@ export default function GroupsScreen() {
 
         <View style={styles.headerActions}>
           <Pressable
-            onPress={() => router.push('/group/join')}
-            style={({ pressed }) => [
-              styles.newButton,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-                borderWidth: 1,
-                borderRadius: theme.borderRadius.lg,
-                paddingHorizontal: theme.spacing.md,
-                paddingVertical: theme.spacing.sm,
-              },
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text
-              style={{
-                color: theme.colors.text,
-                fontSize: theme.typography.fontSize.sm,
-                fontWeight: theme.typography.fontWeight.semibold,
-              }}
-            >
-              Join
-            </Text>
-          </Pressable>
-
-          <Pressable
             onPress={() => router.push('/create-group')}
             style={({ pressed }) => [
               styles.newButton,

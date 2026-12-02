@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import {
-  ActivityListItem,
   BalanceSummaryCard,
   GroupListItem,
   PrimaryButton,
@@ -22,8 +21,10 @@ export default function HomeScreen() {
   const groups = useGroupsStore((s) => s.groups);
 
   const balanceSummary = getOverallBalanceSummary(groups);
-  const recentGroups = groups.slice(0, 3).map(getGroupSummary);
-  const recentExpenses = groups.flatMap((g) => g.expenses).slice(0, 3);
+  const recentGroups = groups
+    .map(getGroupSummary)
+    .filter((g) => g.totalOutstanding !== 0)
+    .slice(0, 3);
 
   return (
     <ScreenContainer scrollable>
@@ -58,12 +59,6 @@ export default function HomeScreen() {
         currencyCode={currencyCode}
       />
 
-      <PrimaryButton
-        label="+ Create group"
-        onPress={() => router.push('/create-group')}
-        style={{ marginTop: theme.spacing.lg }}
-      />
-
       <View style={{ marginTop: theme.spacing.xl }}>
         <SectionHeader
           title="Recent groups"
@@ -82,27 +77,11 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      <View style={{ marginTop: theme.spacing.xl }}>
-        <SectionHeader
-          title="Recent expenses"
-          actionLabel="See all"
-          onActionPress={() => router.push('/activity')}
-        />
-        <View style={styles.listGap}>
-          {recentExpenses.map((expense) => (
-            <ActivityListItem
-              key={expense.id}
-              item={expense}
-              currencyCode={currencyCode}
-              onPress={() =>
-                router.push(
-                  `/expense/${expense.id}?groupId=${expense.groupId}`
-                )
-              }
-            />
-          ))}
-        </View>
-      </View>
+      <PrimaryButton
+        label="+ Create group"
+        onPress={() => router.push('/create-group')}
+        style={{ marginTop: theme.spacing.lg }}
+      />
     </ScreenContainer>
   );
 }

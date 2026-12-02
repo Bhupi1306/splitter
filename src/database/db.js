@@ -80,6 +80,36 @@ async function applyMigrations(db, currentVersion) {
   }
 }
 
+const REQUIRED_COLUMNS = [
+  { table: 'users', column: 'synced_at', type: 'INTEGER' },
+  { table: 'groups', column: 'synced_at', type: 'INTEGER' },
+  { table: 'group_members', column: 'synced_at', type: 'INTEGER' },
+  { table: 'expenses', column: 'synced_at', type: 'INTEGER' },
+  { table: 'expense_splits', column: 'synced_at', type: 'INTEGER' },
+  { table: 'settlements', column: 'synced_at', type: 'INTEGER' },
+  { table: 'expense_payments', column: 'synced_at', type: 'INTEGER' },
+  { table: 'expense_payments', column: 'deleted_at', type: 'INTEGER' },
+];
+
+/**
+ * Ensures columns added in later migrations exist even if `_migrations`
+ * already recorded a higher version on an existing device database.
+ * @param {SQLite.SQLiteDatabase} db
+ */
+export async function ensureRequiredColumns(db) {
+  const columnsByTable = {};
+  for (const { table, column, type } of REQUIRED_COLUMNS) {
+    if (!columnsByTable[table]) {
+      const info = await db.getAllAsync(`PRAGMA table_info(${table});`);
+      columnsByTable[table] = new Set(info.map((row) => row.name));
+    }
+    if (!columnsByTable[table].has(column)) {
+      await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${column} ${type};`);
+      columnsByTable[table].add(column);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -108,6 +138,7 @@ export async function initDatabase() {
 
   const currentVersion = await getCurrentVersion(db);
   await applyMigrations(db, currentVersion);
+  await ensureRequiredColumns(db);
 
   _db = db;
   console.log('[db] Database ready (version', currentVersion, '→', migrations.length, ').');

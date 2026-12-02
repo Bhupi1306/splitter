@@ -32,7 +32,7 @@ export async function createExpensePayment(db, payment) {
   await db.runAsync(
     `INSERT INTO expense_payments
        (id, expense_id, member_id, amount, currency_code, created_at, updated_at, synced_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id, expense_id, member_id, amount, currency_code,
       created_at, updated_at, synced_at,
@@ -48,7 +48,7 @@ export async function createExpensePayment(db, payment) {
  */
 export async function getExpensePaymentsByExpense(db, expenseId) {
   return db.getAllAsync(
-    `SELECT * FROM expense_payments WHERE expense_id = ?`,
+    `SELECT * FROM expense_payments WHERE expense_id = ? AND deleted_at IS NULL`,
     [expenseId]
   );
 }

@@ -7,22 +7,12 @@ import {
   persistDeleteExpense,
   persistDeleteGroup,
   persistDeleteSettlement,
-  persistGroupInvitation,
-  persistJoinedGroup,
   persistRecordSettlement,
   persistRemoveMember,
-  persistRevokeInvitation,
   persistUpdateExpense,
   persistUpdateGroup,
   persistUpdateMember,
 } from '@/database/storageService';
-import { getCurrentUid } from '@/firebase';
-import {
-  joinGroupViaFirestore,
-  revokeInvitationInFirestore,
-  syncGroupAndInvitationToFirestore,
-  syncInvitationToFirestore,
-} from '@/firebase/invitationService';
 import { validateExpenseInput } from '@/utils/expenseValidation';
 import { validateSettlementInput } from '@/utils/settlementValidation';
 import {
@@ -30,12 +20,6 @@ import {
   validateGroupInput,
   validateMemberName,
 } from '@/utils/groupValidation';
-import {
-  checkInvitationStatus,
-  extractTokenFromInput,
-  generateInvitationLink,
-  generateInvitationToken,
-} from '@/utils/invitationUtils';
 import {
   SPLIT_TYPES,
   recalculateGroupBalances,
@@ -188,7 +172,6 @@ export function getGroupSummary(group) {
   const balance = currentUser ? currentUser.balance : 0;
   const totalExpenses = group.expenses.reduce((sum, exp) => sum + exp.amount, 0);
   const ledger = calculateGroupLedger(group.members, group.expenses, group.settlements || []);
-  const totalOutstanding = ledger.totalOutstanding;
 
   return {
     id: group.id,
@@ -199,7 +182,7 @@ export function getGroupSummary(group) {
     memberCount: group.members.length,
     balance,
     totalExpenses,
-    totalOutstanding,
+    totalOutstanding: ledger.totalOutstanding,
   };
 }
 
@@ -273,19 +256,6 @@ export const useGroupsStore = create((set, get) => ({
       return { ok: false, errors: validation.errors };
     }
 
-    const ownerUid = getCurrentUid() || 'local-user';
-    const groupId = createId('grp');
-    const now = Date.now();
-    const token = generateInvitationToken();
-    const invitation = {
-      token,
-      groupId,
-      createdBy: ownerUid,
-      isRevoked: false,
-      createdAt: now,
-      revokedAt: null,
-    };
-
     const members = [
       { id: createId('mem'), name: 'You', balance: 0, isCurrentUser: true },
     ];
@@ -302,16 +272,14 @@ export const useGroupsStore = create((set, get) => ({
     }
 
     const newGroup = {
-      id: groupId,
+      id: createId('grp'),
       name: validation.values.name,
       description: validation.values.description,
       badge: getGroupBadge(validation.values.name),
-      ownerUid,
       lastActivity: 'Just now',
       members,
       expenses: [],
       settlements: [],
-      invitationCodes: [invitation],
     };
 
     set((state) => ({
@@ -319,26 +287,6 @@ export const useGroupsStore = create((set, get) => ({
     }));
 
     runDbWrite(set, 'createGroup', (db) => persistCreateGroup(db, newGroup));
-
-    syncGroupAndInvitationToFirestore({ group: newGroup, invitation }).then(
-      (syncRes) => {
-        if (syncRes.ok && syncRes.uid && syncRes.uid !== ownerUid) {
-          set((state) => ({
-            groups: state.groups.map((g) =>
-              g.id === groupId
-                ? {
-                    ...g,
-                    ownerUid: syncRes.uid,
-                    invitationCodes: (g.invitationCodes || []).map((c) =>
-                      c.token === token ? { ...c, createdBy: syncRes.uid } : c
-                    ),
-                  }
-                : g
-            ),
-          }));
-        }
-      }
-    );
 
     return { ok: true, group: newGroup };
   },
@@ -746,205 +694,6 @@ export const useGroupsStore = create((set, get) => ({
 
   resetGroups: () => set({ groups: INITIAL_GROUPS }),
   hydrateGroups: (groups) => set({ groups, isHydrated: true, dbError: null }),
-
-  getOrCreateInvitation: async (groupId, options = {}) => {
-    const group = get().groups.find((g) => g.id === groupId);
-    if (!group) {
-      return { ok: false, error: 'Group not found.' };
-    }
-
-    const activeCode = (group.invitationCodes || []).find(
-      (code) => checkInvitationStatus(code).active
-    );
-
-    if (activeCode) {
-      // Ensure Firestore has it in case group was created offline
-      syncInvitationToFirestore({
-        group,
-        invitation: activeCode,
-        firestoreOverride: options.firestoreOverride || null,
-        uidOverride: options.uidOverride || null,
-      }).catch(() => {});
-
-      return {
-        ok: true,
-        invitation: activeCode,
-        link: generateInvitationLink(activeCode.token),
-      };
-    }
-
-    const ownerUid = options.uidOverride || getCurrentUid() || group.ownerUid || 'local-user';
-    const newInvitation = {
-      token: generateInvitationToken(),
-      groupId: group.id,
-      createdBy: ownerUid,
-      isRevoked: false,
-      createdAt: Date.now(),
-      revokedAt: null,
-    };
-
-    set((state) => ({
-      groups: state.groups.map((g) =>
-        g.id === groupId
-          ? {
-              ...g,
-              ownerUid: g.ownerUid || ownerUid,
-              invitationCodes: [newInvitation, ...(g.invitationCodes || [])],
-            }
-          : g
-      ),
-    }));
-
-    runDbWrite(set, 'createInvitation', (db) =>
-      persistGroupInvitation(db, newInvitation)
-    );
-
-    const syncRes = await syncInvitationToFirestore({
-      group,
-      invitation: newInvitation,
-      firestoreOverride: options.firestoreOverride || null,
-      uidOverride: options.uidOverride || null,
-    });
-
-    return {
-      ok: true,
-      invitation: newInvitation,
-      link: generateInvitationLink(newInvitation.token),
-      synced: syncRes.ok,
-      syncWarning: syncRes.ok ? null : syncRes.error,
-    };
-  },
-
-  revokeInvitation: async (groupId, token = null, options = {}) => {
-    const group = get().groups.find((g) => g.id === groupId);
-    if (!group) {
-      return { ok: false, error: 'Group not found.' };
-    }
-
-    const currentUid = options.uidOverride || getCurrentUid();
-    const isCreator =
-      !group.ownerUid ||
-      group.ownerUid === 'local-user' ||
-      (currentUid && group.ownerUid === currentUid);
-
-    if (!isCreator) {
-      return {
-        ok: false,
-        error: 'Only the group creator can revoke invitation links.',
-      };
-    }
-
-    const codes = group.invitationCodes || [];
-    const targets = token
-      ? codes.filter((c) => c.token === token && !c.isRevoked)
-      : codes.filter((c) => !c.isRevoked);
-
-    if (targets.length === 0) {
-      return { ok: false, error: 'No active invitation link to revoke.' };
-    }
-
-    const now = Date.now();
-    const targetTokens = new Set(targets.map((t) => t.token));
-
-    set((state) => ({
-      groups: state.groups.map((g) =>
-        g.id === groupId
-          ? {
-              ...g,
-              invitationCodes: (g.invitationCodes || []).map((c) =>
-                targetTokens.has(c.token)
-                  ? { ...c, isRevoked: true, revokedAt: now }
-                  : c
-              ),
-            }
-          : g
-      ),
-    }));
-
-    for (const target of targets) {
-      runDbWrite(set, 'revokeInvitation', (db) =>
-        persistRevokeInvitation(db, target.token)
-      );
-      const remoteRes = await revokeInvitationInFirestore({
-        token: target.token,
-        firestoreOverride: options.firestoreOverride || null,
-        uidOverride: options.uidOverride || null,
-      });
-      if (!remoteRes.ok) {
-        return {
-          ok: true,
-          synced: false,
-          warning: remoteRes.error,
-        };
-      }
-    }
-
-    return { ok: true, synced: true };
-  },
-
-  joinGroup: async (rawTokenInput, displayName = 'Member', options = {}) => {
-    const token = extractTokenFromInput(rawTokenInput);
-    if (!token) {
-      return {
-        ok: false,
-        error: 'Invalid or malformed invitation link.',
-      };
-    }
-
-    const remoteRes = await joinGroupViaFirestore({
-      token,
-      displayName,
-      firestoreOverride: options.firestoreOverride || null,
-      uidOverride: options.uidOverride || null,
-    });
-
-    if (!remoteRes.ok) {
-      return { ok: false, error: remoteRes.error };
-    }
-
-    const joinedGroup = {
-      ...remoteRes.group,
-      badge: getGroupBadge(remoteRes.group.name),
-      lastActivity: 'Just now',
-    };
-
-    const existingLocal = get().groups.find((g) => g.id === joinedGroup.id);
-
-    if (existingLocal) {
-      // Merge new members without duplicating existing memberships or losing local expenses
-      const mergedMembers = [...existingLocal.members];
-      for (const remoteMember of joinedGroup.members) {
-        const alreadyInLocal = mergedMembers.some(
-          (m) =>
-            (remoteMember.uid && m.uid === remoteMember.uid) ||
-            m.id === remoteMember.id
-        );
-        if (!alreadyInLocal) {
-          mergedMembers.push(remoteMember);
-        }
-      }
-
-      set((state) => ({
-        groups: state.groups.map((g) =>
-          g.id === joinedGroup.id ? { ...g, members: mergedMembers } : g
-        ),
-      }));
-    } else {
-      set((state) => ({
-        groups: [joinedGroup, ...state.groups],
-      }));
-    }
-
-    runDbWrite(set, 'persistJoinedGroup', (db) =>
-      persistJoinedGroup(db, joinedGroup)
-    );
-
-    return {
-      ok: true,
-      group: joinedGroup,
-      alreadyMember: remoteRes.alreadyMember,
-    };
-  },
 }));
 
 export default useGroupsStore;

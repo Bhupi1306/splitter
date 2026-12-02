@@ -26,22 +26,20 @@ export async function createGroup(db, group) {
     description = null,
     currency_code = 'USD',
     created_by,
-    invite_code = null,
     is_archived = 0,
     created_at,
     updated_at,
     deleted_at = null,
-    synced_at = null,
   } = group;
 
   await db.runAsync(
     `INSERT INTO groups
-       (id, name, description, currency_code, created_by, invite_code,
-        is_archived, created_at, updated_at, deleted_at, synced_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, name, description, currency_code, created_by, is_archived,
+        created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      id, name, description, currency_code, created_by, invite_code,
-      is_archived, created_at, updated_at, deleted_at, synced_at,
+      id, name, description, currency_code, created_by, is_archived,
+      created_at, updated_at, deleted_at,
     ]
   );
 }
@@ -68,19 +66,6 @@ export async function getGroupById(db, id) {
 }
 
 /**
- * Fetch a group by its invite code.
- * @param {import('expo-sqlite').SQLiteDatabase} db
- * @param {string} inviteCode
- * @returns {Promise<object|null>}
- */
-export async function getGroupByInviteCode(db, inviteCode) {
-  return db.getFirstAsync(
-    'SELECT * FROM groups WHERE invite_code = ? AND deleted_at IS NULL',
-    [inviteCode]
-  );
-}
-
-/**
  * Update mutable fields of a group.
  * @param {import('expo-sqlite').SQLiteDatabase} db
  * @param {string} id
@@ -92,10 +77,8 @@ export async function updateGroup(db, id, fields) {
     name,
     description,
     currency_code,
-    invite_code,
     is_archived,
     updated_at,
-    synced_at,
   } = fields;
 
   await db.runAsync(
@@ -103,19 +86,15 @@ export async function updateGroup(db, id, fields) {
      SET name = COALESCE(?, name),
          description = COALESCE(?, description),
          currency_code = COALESCE(?, currency_code),
-         invite_code = COALESCE(?, invite_code),
          is_archived = COALESCE(?, is_archived),
-         updated_at = ?,
-         synced_at = COALESCE(?, synced_at)
+         updated_at = ?
      WHERE id = ?`,
     [
       name ?? null,
       description ?? null,
       currency_code ?? null,
-      invite_code ?? null,
       is_archived ?? null,
       updated_at,
-      synced_at ?? null,
       id,
     ]
   );
@@ -166,14 +145,13 @@ export async function addGroupMember(db, member) {
     role = 'member',
     joined_at,
     left_at = null,
-    synced_at = null,
   } = member;
 
   await db.runAsync(
     `INSERT INTO group_members
-       (id, group_id, user_id, name, email, role, joined_at, left_at, synced_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, group_id, user_id, name, email, role, joined_at, left_at, synced_at]
+       (id, group_id, user_id, name, email, role, joined_at, left_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, group_id, user_id, name, email, role, joined_at, left_at]
   );
 }
 
@@ -224,16 +202,15 @@ export async function getGroupMemberById(db, memberId) {
  * @returns {Promise<void>}
  */
 export async function updateGroupMember(db, memberId, fields) {
-  const { name, email, role, synced_at } = fields;
+  const { name, email, role } = fields;
 
   await db.runAsync(
     `UPDATE group_members
      SET name = COALESCE(?, name),
          email = COALESCE(?, email),
-         role = COALESCE(?, role),
-         synced_at = COALESCE(?, synced_at)
+         role = COALESCE(?, role)
      WHERE id = ?`,
-    [name ?? null, email ?? null, role ?? null, synced_at ?? null, memberId]
+    [name ?? null, email ?? null, role ?? null, memberId]
   );
 }
 

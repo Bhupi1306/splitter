@@ -93,17 +93,30 @@ export async function loadPersistedAppData(dbOverride = null) {
         return entry;
       });
 
+      const paymentRows = await getExpensePaymentsByExpense(db, expRow.id);
+      const payments = paymentRows.map((pRow) => ({
+        memberId: pRow.member_id,
+        amount: pRow.amount,
+        currencyCode: pRow.currency_code || 'USD',
+      }));
+
       const dateStr = epochMsToDateString(expRow.date);
       const isPaidByCurrentUser =
         currentUser && expRow.paid_by === currentUser.id;
       const currentUserInSplit =
         currentUser && splits.some((s) => s.memberId === currentUser.id);
 
-      let direction = 'settled';
-      if (isPaidByCurrentUser) direction = 'owed';
-      else if (currentUserInSplit) direction = 'owe';
+      // Determine direction based on current user's relationship to this expense
+      let direction;
+      if (isPaidByCurrentUser) {
+        direction = 'owed'; // Current user paid, others owe them
+      } else if (currentUserInSplit) {
+        direction = 'owe'; // Current user owes their share
+      } else {
+        direction = 'settled'; // Current user has no direct claim/obligation for this expense
+      }
 
-      expenses.push({
+      const expenseRecord = {
         id: expRow.id,
         type: 'expense',
         title: expRow.title,
@@ -118,19 +131,11 @@ export async function loadPersistedAppData(dbOverride = null) {
         direction,
         date: dateStr,
         dateLabel: dateStr,
-      });
-    }
-
-    const paymentRows = await getExpensePaymentsByExpense(db, groupRow.id);
-    const paymentsMap = {};
-    for (const pRow of paymentRows) {
-      const mid = pRow.member_id;
-      if (!paymentsMap[mid]) paymentsMap[mid] = [];
-      paymentsMap[mid].push({
-        memberId: mid,
-        amount: pRow.amount,
-        currencyCode: pRow.currency_code || 'USD',
-      });
+      };
+      if (payments.length > 0) {
+        expenseRecord.payments = payments;
+      }
+      expenses.push(expenseRecord);
     }
 
     const settlementRows = await getSettlementsByGroup(db, groupRow.id);
@@ -165,39 +170,15 @@ export async function loadPersistedAppData(dbOverride = null) {
     });
 
     // Attach payments to each member for UI display
-    const membersWithPayments = members.map((m) => {
-      const memberPayments = paymentsMap[m.id] || [];
-      return {
-        ...m,
-        payments: memberPayments,
-      };
-    });
-
-    const invitationRows = await db.getAllAsync(
-      'SELECT * FROM group_invitations WHERE group_id = ? ORDER BY created_at DESC',
-      [groupRow.id]
-    );
-    const invitationCodes = invitationRows.map((inv) => ({
-      token: inv.token,
-      groupId: inv.group_id,
-      createdBy: inv.created_by,
-      isRevoked: inv.is_revoked === 1,
-      createdAt: inv.created_at,
-      revokedAt: inv.revoked_at ?? null,
-    }));
-
     groups.push({
       id: groupRow.id,
       name: groupRow.name,
       description: groupRow.description || '',
       badge: getGroupBadge(groupRow.name),
-      ownerUid: groupRow.created_by,
       lastActivity: epochMsToDateString(groupRow.updated_at),
       members: syncedMembers,
       expenses,
       settlements,
-      invitationCodes,
-      paymentsMap,  // for ledger/balance usage
     });
   }
 
@@ -210,7 +191,7 @@ export async function persistAddPayment(db, payment) {
   const now = Date.now();
   await db.runAsync(
     `INSERT INTO expense_payments
-       (id, expense_id, member_id, amount, currency_code, created_at, updated_at, synced_at)
+       (id, expense_id, member_id, amount, currency_code, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [
       payment.id,
@@ -220,7 +201,6 @@ export async function persistAddPayment(db, payment) {
       payment.currencyCode,
       now,
       now,
-      null,
     ]
   );
 }
@@ -330,15 +310,13 @@ function mapSplitsToDbRows(expense) {
 
 export async function persistCreateGroup(db, group, currencyCode = 'INR') {
   const now = Date.now();
-  const ownerId = group.ownerUid || LOCAL_USER_ID;
   await db.withTransactionAsync(async () => {
     await dbCreateGroup(db, {
       id: group.id,
       name: group.name,
       description: group.description || null,
       currency_code: currencyCode,
-      created_by: ownerId,
-      invite_code: group.invitationCodes?.[0]?.token || null,
+      created_by: LOCAL_USER_ID,
       created_at: now,
       updated_at: now,
     });
@@ -348,69 +326,7 @@ export async function persistCreateGroup(db, group, currencyCode = 'INR') {
       await addGroupMember(db, {
         id: member.id,
         group_id: group.id,
-        user_id: member.uid || (member.isCurrentUser ? ownerId : null),
-        name: member.name,
-        role: member.isCurrentUser ? 'owner' : 'member',
-        joined_at: now + i,
-      });
-    }
-
-    for (const inv of group.invitationCodes || []) {
-      await persistGroupInvitation(db, inv);
-    }
-  });
-}
-
-export async function persistGroupInvitation(db, invitation) {
-  await db.runAsync(
-    `INSERT OR REPLACE INTO group_invitations
-       (token, group_id, created_by, is_revoked, created_at, revoked_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [
-      invitation.token,
-      invitation.groupId,
-      invitation.createdBy || LOCAL_USER_ID,
-      invitation.isRevoked ? 1 : 0,
-      invitation.createdAt || Date.now(),
-      invitation.revokedAt || null,
-    ]
-  );
-}
-
-export async function persistRevokeInvitation(db, token) {
-  await db.runAsync(
-    'UPDATE group_invitations SET is_revoked = 1, revoked_at = ? WHERE token = ?',
-    [Date.now(), token]
-  );
-}
-
-export async function persistJoinedGroup(db, group, currencyCode = 'INR') {
-  const now = Date.now();
-  const existing = await db.getFirstAsync(
-    'SELECT id FROM groups WHERE id = ?',
-    [group.id]
-  );
-  if (existing) {
-    return;
-  }
-
-  await db.withTransactionAsync(async () => {
-    await dbCreateGroup(db, {
-      id: group.id,
-      name: group.name,
-      description: group.description || null,
-      currency_code: currencyCode,
-      created_by: group.ownerUid || LOCAL_USER_ID,
-      created_at: now,
-      updated_at: now,
-    });
-
-    for (let i = 0; i < (group.members || []).length; i += 1) {
-      const member = group.members[i];
-      await addGroupMember(db, {
-        id: member.id,
-        group_id: group.id,
-        user_id: member.uid || (member.isCurrentUser ? LOCAL_USER_ID : null),
+        user_id: member.isCurrentUser ? LOCAL_USER_ID : null,
         name: member.name,
         role: member.isCurrentUser ? 'owner' : 'member',
         joined_at: now + i,
@@ -439,7 +355,7 @@ export async function persistDeleteGroup(db, groupId) {
       [now, now, groupId]
     );
     await db.runAsync(
-      'UPDATE expense_payments SET deleted_at = ?, updated_at = ? WHERE expense_id = ? AND deleted_at IS NULL',
+      'UPDATE expense_payments SET deleted_at = ?, updated_at = ? WHERE expense_id IN (SELECT id FROM expenses WHERE group_id = ?) AND deleted_at IS NULL',
       [now, now, groupId]
     );
     await softDeleteGroup(db, groupId, now);
@@ -463,6 +379,33 @@ export async function persistUpdateMember(db, memberId, name) {
 
 export async function persistRemoveMember(db, memberId) {
   await removeGroupMember(db, memberId, Date.now());
+}
+
+// ---- Settlements ----
+
+export async function persistRecordSettlement(
+  db,
+  settlement,
+  currencyCode = 'INR'
+) {
+  const now = Date.now();
+  await dbCreateSettlement(db, {
+    id: settlement.id,
+    group_id: settlement.groupId,
+    paid_by_member_id: settlement.fromMemberId,
+    paid_to_member_id: settlement.toMemberId,
+    amount: settlement.amount,
+    currency_code: settlement.currency_code || currencyCode,
+    date: dateStringToEpochMs(settlement.date),
+    notes: settlement.notes || null,
+    created_by: LOCAL_USER_ID,
+    created_at: now,
+    updated_at: now,
+  });
+}
+
+export async function persistDeleteSettlement(db, settlementId) {
+  await softDeleteSettlement(db, settlementId, Date.now());
 }
 
 // ---- Settings ----
